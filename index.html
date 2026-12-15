@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp Sender</title>
+<style>
+  :root { --bg:#f5f6f7; --card:#fff; --text:#1c1e21; --muted:#6b7280; --line:#e3e5e8; --green:#1fa855; --red:#d93025; --amber:#b7791f; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111418; --card:#1a1e24; --text:#e8eaed; --muted:#9aa0a6; --line:#2c323a; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  main { max-width:900px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  label { display:block; font-weight:600; margin:0 0 6px; }
+  .hint { color:var(--muted); font-size:13px; margin-top:4px; }
+  textarea, input[type=number], input[type=text] { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:transparent; color:inherit; font:inherit; }
+  textarea { min-height:140px; resize:vertical; }
+  input[type=file] { width:100%; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; }
+  .row > div { flex:1; min-width:140px; }
+  .emojis { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .emojis button { border:1px solid var(--line); background:transparent; border-radius:8px; font-size:18px; cursor:pointer; padding:2px 6px; }
+  button.btn { border:0; border-radius:8px; padding:10px 18px; font:inherit; font-weight:600; cursor:pointer; color:#fff; }
+  .start { background:var(--green); } .pause { background:var(--amber); } .stop { background:var(--red); } .resume { background:#2563eb; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  .controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; font-weight:700; }
+  .ok { background:#d9f3e3; color:#146c35; } .fail { background:#fde2e0; color:#a1261b; }
+  .status { font-weight:600; }
+  .bar { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin:10px 0 6px; }
+  .bar > div { height:100%; width:0; background:var(--green); transition:width .3s; }
+  #logwrap { max-height:380px; overflow:auto; border:1px solid var(--line); border-radius:8px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { position:sticky; top:0; background:var(--card); }
+  #qr img { width:240px; height:240px; background:#fff; padding:8px; border-radius:8px; }
+  .err { color:var(--red); margin-top:8px; }
+  .warn { color:var(--amber); margin-top:8px; font-size:13px; font-weight:600; }
+  .msgbox { margin-bottom:12px; }
+  .msghead { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-weight:600; }
+  .msgbox textarea { min-height:100px; }
+  button.small { border:1px solid var(--line); background:transparent; color:inherit; border-radius:8px; padding:4px 10px; font:inherit; font-size:13px; cursor:pointer; }
+  button.addmsg { background:#2563eb; }
+  .attpreview { display:flex; align-items:center; gap:12px; margin-top:10px; }
+  .attpreview[hidden] { display:none; }
+  .attthumb { position:relative; width:96px; height:96px; border:1px solid var(--line); border-radius:10px; overflow:visible; background:var(--bg); flex:none; }
+  .attthumb img { width:100%; height:100%; object-fit:cover; border-radius:10px; display:block; }
+  .attthumb [hidden] { display:none; }
+  .atticon { width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:36px; }
+  .attclose { position:absolute; top:-9px; right:-9px; width:26px; height:26px; border-radius:50%; border:2px solid var(--card); background:var(--red); color:#fff; font-size:18px; line-height:1; font-weight:700; cursor:pointer; padding:0; display:flex; align-items:center; justify-content:center; }
+  .attclose:hover { filter:brightness(1.15); }
+  .attname { font-weight:600; word-break:break-all; }
+  .emojis button.chip { font-size:13px; font-family:ui-monospace,Consolas,monospace; padding:3px 8px; color:inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>WhatsApp Sender</h1>
+
+  <div class="card" id="connCard">
+    <div class="status" id="connStatus">Connecting…</div>
+    <div id="qr"></div>
+  </div>
+
+  <form id="form" class="card">
+    <label for="contacts">1. Contact list (CSV or Excel)</label>
+    <input type="file" id="contacts" name="contacts" accept=".csv,.xlsx,.xls" required>
+    <div class="hint">Use columns named <b>phone</b> (or number/mobile) and optionally <b>name</b>. Add a column named <b>message id</b> (1, 2, 3 … up to 20) to choose which message each contact gets. Without a header row, column 1 is the phone and column 2 the name.</div>
+    <div id="preview" class="hint"></div>
+
+    <div class="row" style="margin-top:14px">
+      <div>
+        <label for="defaultCc">Default country code</label>
+        <input type="text" id="defaultCc" name="defaultCc" placeholder="e.g. 92" inputmode="numeric">
+        <div class="hint">Replaces a leading 0 (03001234567 → 923001234567).</div>
+      </div>
+    </div>
+
+    <label style="margin-top:14px">2. Messages</label>
+    <div id="msgList"></div>
+    <button type="button" class="btn addmsg" id="addMsg">+ Add message</button>
+    <span class="hint" id="msgCount"></span>
+    <div class="hint">Message 1 goes to contacts whose <b>message id</b> is 1, Message 2 to id 2, and so on. If the sheet has no message id column (or the cell is blank), the contact gets Message 1. Emojis and links work as normal text.</div>
+    <div class="hint" style="margin-top:10px"><b>Fields from your sheet</b>: click one to insert it where your cursor is. Each contact's own value is filled in. Any column header works, e.g. a column "City" becomes <code>{city}</code>. To use a fallback when a cell is blank, write <code>{firstname|there}</code>; otherwise that contact is skipped and shown as failed in the log.</div>
+    <div class="emojis" id="fieldChips"></div>
+    <div class="hint" style="margin-top:10px">Emojis:</div>
+    <div class="emojis" id="emojis"></div>
+    <div class="warn" id="idWarn"></div>
+
+    <label for="attachment" style="margin-top:14px">3. Attachment (optional image or file)</label>
+    <input type="file" id="attachment" name="attachment">
+    <div id="attPreview" class="attpreview" hidden>
+      <div class="attthumb">
+        <img id="attImg" alt="Attached image" hidden>
+        <div id="attIcon" class="atticon" hidden>📎</div>
+        <button type="button" class="attclose" id="attRemove" title="Remove attachment" aria-label="Remove attachment">×</button>
+      </div>
+      <div class="attinfo"><div id="attName" class="attname"></div><div id="attSize" class="hint"></div></div>
+    </div>
+    <div class="hint">If attached, it is sent to everyone, with their message as the caption.</div>
+
+    <div class="row" style="margin-top:14px">
+      <div>
+        <label for="minGap">Min gap (seconds)</label>
+        <input type="number" id="minGap" name="minGap" value="25" min="5">
+      </div>
+      <div>
+        <label for="maxGap">Max gap (seconds)</label>
+        <input type="number" id="maxGap" name="maxGap" value="60" min="5">
+      </div>
+    </div>
+    <div class="err" id="formErr"></div>
+  </form>
+
+  <div class="card">
+    <div class="controls">
+      <button class="btn start" id="startBtn">Start</button>
+      <button class="btn pause" id="pauseBtn" disabled>Pause</button>
+      <button class="btn resume" id="resumeBtn" disabled>Resume</button>
+      <button class="btn stop" id="stopBtn" disabled>Stop</button>
+      <span class="status" id="jobStatus">Idle</span>
+    </div>
+    <div class="bar"><div id="barFill"></div></div>
+    <div class="hint" id="counts">0 / 0 processed · 0 sent · 0 failed</div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:6px">
+      <label style="margin:0">Live log</label>
+      <a id="dlLog" href="/api/log.xlsx" download style="background:#2563eb; color:#fff; text-decoration:none; border-radius:8px; padding:7px 14px; font-weight:600; font-size:14px">⬇ Download Excel</a>
+    </div>
+    <div id="logwrap">
+      <table>
+        <thead><tr><th>Time</th><th>Contact</th><th>Result</th><th>Details</th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+/* emoji bar */
+const MAX_MESSAGES = 20;
+let msgs = [''];          // text of Message 1..N
+let taEls = [];           // matching textarea elements
+let lastFocus = 0;        // which message box emojis go into
+let idCounts = {};        // message id -> contacts using it (from the sheet)
+let badIds = 0;
+let sheetFields = null;   // fields found in the uploaded sheet: [{key,label}] (null until a sheet is loaded)
+const DEFAULT_FIELDS = [
+  { key: 'name' }, { key: 'firstname' }, { key: 'lastname' }, { key: 'email' }, { key: 'url' }, { key: 'company' },
+];
+
+// Same rules as the server: case/spaces/symbols ignored, common synonyms understood.
+const ALIAS = {
+  fullname: 'name',
+  first: 'firstname', fname: 'firstname', givenname: 'firstname',
+  last: 'lastname', lname: 'lastname', surname: 'lastname', familyname: 'lastname',
+  mail: 'email', emailaddress: 'email', emailid: 'email',
+  website: 'url', link: 'url', site: 'url', weburl: 'url', websiteurl: 'url',
+  companyname: 'company', organization: 'company', organisation: 'company', org: 'company', business: 'company', firm: 'company',
+};
+const canonKey = (s) => { const k = String(s).toLowerCase().replace(/[^a-z0-9]/g, ''); return ALIAS[k] || k; };
+const PLACEHOLDER_RE = /\{\s*([A-Za-z0-9 _-]+?)\s*(?:\|([^{}]*))?\}/g;
+
+function insertText(str) {
+  const ta = taEls[lastFocus];
+  if (!ta) return;
+  const s = ta.selectionStart, t = ta.selectionEnd;
+  ta.value = ta.value.slice(0, s) + str + ta.value.slice(t);
+  msgs[lastFocus] = ta.value;
+  ta.focus(); ta.selectionStart = ta.selectionEnd = s + str.length;
+  checkIds();
+}
+
+function renderChips() {
+  const box = $('fieldChips');
+  box.innerHTML = '';
+  (sheetFields || DEFAULT_FIELDS).forEach((f) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.textContent = '{' + f.key + '}';
+    if (f.label) b.title = 'Column: ' + f.label;
+    b.onclick = () => insertText('{' + f.key + '}');
+    box.appendChild(b);
+  });
+}
+
+function checkIds() {
+  const warns = [];
+  const hasFile = !!$('attachment').files[0];
+  const ids = Object.keys(idCounts).map(Number).sort((a, b) => a - b);
+  const missing = ids.filter((id) => id > msgs.length || (!(msgs[id - 1] || '').trim() && !hasFile));
+  if (missing.length) warns.push(`Your sheet uses message id ${missing.join(', ')}, but ${missing.length > 1 ? 'those messages are' : 'that message is'} empty or not added.`);
+  if (badIds) warns.push(`${badIds} row(s) have a message id that is not a whole number from 1 to ${MAX_MESSAGES}.`);
+  if (sheetFields) {
+    const keys = new Set(sheetFields.map((f) => f.key));
+    const unk = new Set();
+    msgs.forEach((t, i) => {
+      for (const m of t.matchAll(PLACEHOLDER_RE)) {
+        if (m[2] === undefined && !keys.has(canonKey(m[1]))) unk.add(`{${m[1].trim()}} (Message ${i + 1})`);
+      }
+    });
+    if (unk.size) warns.push(`No matching column in your sheet for: ${[...unk].join(', ')}.`);
+  }
+  $('idWarn').textContent = warns.join(' ');
+}
+
+function renderMsgs(focusIdx) {
+  const list = $('msgList');
+  list.innerHTML = '';
+  taEls = [];
+  msgs.forEach((text, i) => {
+    const box = document.createElement('div');
+    box.className = 'msgbox';
+    const head = document.createElement('div');
+    head.className = 'msghead';
+    const title = document.createElement('span');
+    title.textContent = 'Message ' + (i + 1);
+    head.appendChild(title);
+    if (i === msgs.length - 1 && msgs.length > 1) {
+      const rm = document.createElement('button');
+      rm.type = 'button'; rm.className = 'small'; rm.textContent = 'Remove';
+      rm.onclick = () => { msgs.pop(); lastFocus = Math.min(lastFocus, msgs.length - 1); renderMsgs(); };
+      head.appendChild(rm);
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.placeholder = i === 0 ? 'Hi {firstname} 👋\nWe have an offer for {company}: {url}' : 'Message ' + (i + 1) + '…';
+    ta.oninput = () => { msgs[i] = ta.value; checkIds(); };
+    ta.onfocus = () => { lastFocus = i; };
+    box.appendChild(head);
+    box.appendChild(ta);
+    list.appendChild(box);
+    taEls.push(ta);
+  });
+  $('addMsg').disabled = msgs.length >= MAX_MESSAGES;
+  $('msgCount').textContent = ' ' + msgs.length + ' / ' + MAX_MESSAGES;
+  if (focusIdx !== undefined && taEls[focusIdx]) taEls[focusIdx].focus();
+  checkIds();
+}
+$('addMsg').onclick = () => {
+  if (msgs.length >= MAX_MESSAGES) return;
+  msgs.push('');
+  lastFocus = msgs.length - 1;
+  renderMsgs(lastFocus);
+};
+/* attachment preview with a remove (×) button */
+let attUrl = null;
+function showAttachment() {
+  const f = $('attachment').files[0];
+  if (attUrl) { URL.revokeObjectURL(attUrl); attUrl = null; }
+  $('attPreview').hidden = !f;
+  if (f) {
+    const isImg = /^image\//.test(f.type);
+    if (isImg) attUrl = URL.createObjectURL(f);
+    $('attImg').hidden = !isImg;
+    $('attIcon').hidden = isImg;
+    if (isImg) $('attImg').src = attUrl; else $('attImg').removeAttribute('src');
+    $('attName').textContent = f.name;
+    $('attSize').textContent = f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB';
+  }
+  checkIds();
+}
+$('attachment').onchange = showAttachment;
+$('attRemove').onclick = () => { $('attachment').value = ''; showAttachment(); };
+renderMsgs();
+renderChips();
+['😀','😊','😍','🙏','👍','🎉','🔥','❤️','✅','⭐','📢','🎁','💰','📞','👋','🚀'].forEach((e) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = e;
+  b.onclick = () => insertText(e);
+  $('emojis').appendChild(b);
+});
+
+/* contact preview */
+async function previewContacts() {
+  const f = $('contacts').files[0];
+  $('preview').textContent = '';
+  idCounts = {}; badIds = 0; sheetFields = null; renderChips(); checkIds();
+  if (!f) return;
+  const fd = new FormData();
+  fd.append('contacts', f);
+  fd.append('defaultCc', $('defaultCc').value);
+  const r = await fetch('/api/parse', { method: 'POST', body: fd });
+  const j = await r.json();
+  if (!r.ok) { $('preview').textContent = j.error; return; }
+  const sample = j.preview.map((c) => (c.name ? c.name + ' – ' : '') + c.number).join(', ');
+  const idInfo = j.hasMsgCol
+    ? ' Message ids: ' + Object.keys(j.idCounts).map(Number).sort((a, b) => a - b).map((id) => `${id} → ${j.idCounts[id]}`).join(', ') + '.'
+    : ' No "message id" column found, so everyone gets Message 1.';
+  $('preview').textContent = `${j.count} contacts found` + (j.invalid ? ` (${j.invalid} look invalid)` : '') + `. First: ${sample}.` + idInfo;
+  idCounts = j.idCounts || {};
+  badIds = j.badIds || 0;
+  sheetFields = j.fields && j.fields.length ? j.fields : null;
+  renderChips();
+  checkIds();
+}
+$('contacts').onchange = previewContacts;
+$('defaultCc').onchange = previewContacts;
+
+/* controls */
+async function post(url) { await fetch(url, { method: 'POST' }); }
+$('pauseBtn').onclick = () => post('/api/pause');
+$('resumeBtn').onclick = () => post('/api/resume');
+$('stopBtn').onclick = () => { if (confirm('Stop sending? Remaining contacts will be skipped.')) post('/api/stop'); };
+$('startBtn').onclick = async () => {
+  $('formErr').textContent = '';
+  if (!$('contacts').files[0]) { $('formErr').textContent = 'Choose a contact file first.'; return; }
+  const fd = new FormData($('form'));
+  if (!$('attachment').files[0]) fd.delete('attachment');
+  fd.set('messages', JSON.stringify(msgs));
+  const r = await fetch('/api/start', { method: 'POST', body: fd });
+  const j = await r.json();
+  if (!r.ok) $('formErr').textContent = j.error;
+};
+
+/* live updates */
+function addRow(l) {
+  const tr = document.createElement('tr');
+  const cells = [
+    new Date(l.time).toLocaleTimeString(),
+    [l.name, l.number].filter(Boolean).join(' · '),
+    null,
+    l.detail,
+  ];
+  cells.forEach((v, i) => {
+    const td = document.createElement('td');
+    if (i === 2) {
+      const b = document.createElement('span');
+      b.className = 'badge ' + (l.ok ? 'ok' : 'fail');
+      b.textContent = l.ok ? 'SENT' : 'FAILED';
+      td.appendChild(b);
+    } else td.textContent = v;
+    tr.appendChild(td);
+  });
+  const body = $('logBody');
+  body.appendChild(tr);
+  $('logwrap').scrollTop = $('logwrap').scrollHeight;
+}
+
+const WA_TEXT = {
+  starting: 'Starting WhatsApp… (first launch can take a minute)',
+  qr: 'Scan this QR code: WhatsApp → Linked devices → Link a device',
+  authenticated: 'Authenticated, loading…',
+  ready: 'WhatsApp connected ✅',
+  auth_failure: 'Authentication failed. Delete the .wwebjs_auth folder and restart.',
+  disconnected: 'WhatsApp disconnected. Restart the server.',
+  error: 'Error starting WhatsApp.',
+};
+const es = new EventSource('/events');
+es.addEventListener('wa', (e) => {
+  const w = JSON.parse(e.data);
+  const showInfo = w.info && ['ready', 'error', 'auth_failure', 'disconnected'].includes(w.state);
+  $('connStatus').textContent = (WA_TEXT[w.state] || w.state) + (showInfo ? ' (' + w.info + ')' : '');
+  $('qr').innerHTML = '';
+  if (w.qr) { const img = new Image(); img.src = w.qr; $('qr').appendChild(img); }
+});
+es.addEventListener('history', (e) => { $('logBody').innerHTML = ''; JSON.parse(e.data).forEach(addRow); });
+es.addEventListener('log', (e) => addRow(JSON.parse(e.data)));
+es.addEventListener('job', (e) => {
+  const j = JSON.parse(e.data);
+  const active = j.status === 'running' || j.status === 'paused';
+  $('startBtn').disabled = active;
+  $('pauseBtn').disabled = j.status !== 'running';
+  $('resumeBtn').disabled = j.status !== 'paused';
+  $('stopBtn').disabled = !active;
+  const label = { idle: 'Idle', running: 'Running', paused: 'Paused', stopped: 'Stopped', done: 'Finished' }[j.status];
+  const wait = j.status === 'running' && j.nextInMs > 0 ? ` · next in ${Math.ceil(j.nextInMs / 1000)}s` : '';
+  $('jobStatus').textContent = label + wait;
+  $('barFill').style.width = (j.total ? (j.index / j.total) * 100 : 0) + '%';
+  $('counts').textContent = `${j.index} / ${j.total} processed · ${j.sent} sent · ${j.failed} failed`;
+});
+</script>
+</body>
+</html>
